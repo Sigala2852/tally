@@ -25,7 +25,7 @@
 5. Late-evening logging and daylight-saving changes -> local calendar date, whole-day gaps (Task 1).
 
 ## Look
-The memorable element: the day is printed as a barcode. Each food is a group of protein, carb and fat bars, widths proportional to calories, on a white label whose full width is the day's target. Everything else is quiet. Duck-egg ground, aubergine ink, beet / corn / avocado for protein / carbs / fat. Sofia Sans for text, Sofia Sans Extra Condensed for shelf-tag numerals. Left aligned; the Scan button sits in thumb reach.
+The memorable element: the day is printed as a barcode. Each food is a group of protein, carb and fat bars, widths proportional to calories, on a white label whose full width is the day's target. Everything else is quiet. Duck-egg ground, aubergine ink, beet / corn / blueberry for protein / carbs / fat. Sofia Sans for text, Sofia Sans Extra Condensed for shelf-tag numerals. Left aligned; the Scan button sits in thumb reach.
 
 ### Task 1: Dates and calculations
 **Files:** `js/dates.js`, `js/calc.js`, `tests/calc.test.js`
