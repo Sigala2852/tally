@@ -46,4 +46,16 @@ document.addEventListener('visibilitychange', () => {
 addEventListener('unhandledrejection', () => toast('Something went wrong. Try that again.'));
 
 reload().catch(() => screen.replaceChildren(h('p', { class: 'hint' }, 'The app can’t open its storage. If you’re in a private tab, open it in a normal one.')));
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  const offer = worker => toast('A new version is ready', { label: 'Update', run: () => {
+    navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
+    worker.postMessage('update');
+  } });
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    if (reg.waiting) offer(reg.waiting);
+    reg.addEventListener('updatefound', () => {
+      const next = reg.installing;
+      next.addEventListener('statechange', () => { if (next.state === 'installed' && navigator.serviceWorker.controller) offer(next); });
+    });
+  }).catch(() => {});
+}

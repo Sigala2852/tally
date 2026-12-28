@@ -8,7 +8,7 @@ import { profileForm } from './setup.js';
 import { MACRO } from './label.js';
 
 const plural = (n, one, many = one + 's') => `${n} more ${n === 1 ? one : many}`;
-const sayTargets = t => `${fmt(t.kcal)} kcal, ${t.p} g protein, ${t.c} g carbs, ${t.f} g fat`;
+const sayTargets = t => `${fmt(t.kcal)} kcal, ${t.p} g protein, ${t.c} g carbs, ${t.f} g fat`.replace(/(?<!,) /g, '\u00a0');
 
 async function checkInCard(refresh) {
   const now = today(), prior = await burn();

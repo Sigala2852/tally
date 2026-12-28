@@ -18,4 +18,4 @@ No build step or dependencies. Serve the folder with any static server.
 - `node tools/build-foods.mjs <folder>`: rebuilds `data/foods.json` from the USDA SR Legacy CSV download
 
 ## Credits
-Packaged foods: [Open Food Facts](https://world.openfoodfacts.org), Open Database License. Basic foods: USDA FoodData Central, public domain. Barcode reading: zxing-wasm, MIT. Type: Sofia Sans, SIL Open Font License.
+Packaged foods: [Open Food Facts](https://world.openfoodfacts.org), Open Database License. Basic foods: USDA FoodData Central, public domain. Barcode reading: zxing-wasm, MIT. Type: Hanken Grotesk, SIL Open Font License.

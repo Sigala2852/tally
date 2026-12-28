@@ -1,45 +1,27 @@
-import { h, svg, fmt } from './dom.js';
+import { h, fmt } from './dom.js';
+import { formatDay } from '../dates.js';
 export const MACRO = [['p', 'Protein', 4], ['c', 'Carbs', 4], ['f', 'Fat', 9]];
+export const total = entries => entries.reduce((t, e) => { for (const k of ['kcal', 'p', 'c', 'f']) t[k] += e[k]; return t; }, { kcal: 0, p: 0, c: 0, f: 0 });
 
-// The day as a barcode: one group of bars per food, widths in calories, guard bars at zero and at the target.
-export function dayLabel(entries, targets) {
-  const eaten = entries.reduce((s, e) => s + e.kcal, 0);
-  const W = 1000, H = 260, max = Math.max(targets.kcal, eaten, 1), k = (W - 12) / max;
-  const spans = [];
-  let x = 6;
-  const bars = entries.flatMap(e => {
-    const parts = MACRO.map(([m, , per]) => [m, e[m] * per]), sum = parts.reduce((s, [, v]) => s + v, 0);
-    const width = e.kcal * k, from = x;
-    x += width;
-    spans.push({ from, to: x, e });
-    // Alcohol and rounding leave calories no macro explains; those stay ink.
-    if (!sum) return [svg('rect', { x: from, y: 0, width: Math.max(1, width - 3), height: H - 34, class: 'other' })];
-    let at = from;
-    return parts.filter(([, v]) => v > 0).map(([m, v], i, list) => {
-      const w = (v / sum) * width, r = svg('rect', { x: at, y: 0, width: Math.max(1, w - (i === list.length - 1 ? 9 : 2)), height: H - 34, class: m });
-      at += w;
-      return r;
-    });
-  });
-  const guard = gx => svg('rect', { x: gx, y: 0, width: 4, height: H, class: 'guard' });
-  const caption = h('p', { class: 'label-caption', 'aria-live': 'off' });
-  const rest = `${fmt(eaten)} of ${fmt(targets.kcal)} kcal eaten`;
-  caption.textContent = rest;
-  const art = svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': rest }, bars, guard(0), guard(6 + targets.kcal * k));
-  const point = ev => {
-    const r = art.getBoundingClientRect(), px = ((ev.clientX - r.left) / r.width) * W;
-    const hit = spans.find(s => px >= s.from && px < s.to);
-    caption.textContent = hit ? `${hit.e.name}: ${fmt(hit.e.kcal)} kcal` : rest;
-  };
-  art.addEventListener('pointerdown', point);
-  art.addEventListener('pointermove', point);
-  art.addEventListener('pointerleave', () => { caption.textContent = rest; });
-  return h('div', { class: 'label' }, art, caption);
+// Seven days against the target. Bar height is calories; its bands are each macro's share of them.
+export function weekChart(days, targets, selected, pick) {
+  const max = Math.max(targets.kcal * 1.15, ...days.map(d => d.totals.kcal));
+  return h('div', { class: 'week', role: 'group', 'aria-label': 'Last seven days' },
+    h('span', { class: 'plot', 'aria-hidden': 'true' }, h('i', { class: 'goal', style: { bottom: `${(targets.kcal / max) * 100}%` } })),
+    days.map(({ day, totals: t }) => {
+      const from = MACRO.reduce((s, [m, , per]) => s + t[m] * per, 0);
+      return h('button', { type: 'button', 'aria-pressed': String(day === selected), onclick: () => pick(day),
+        'aria-label': `${formatDay(day)}, ${t.kcal ? `${fmt(t.kcal)} of ${fmt(targets.kcal)} kcal` : 'nothing logged'}` },
+      h('span', { class: 'col' }, t.kcal ? h('span', { class: 'stack7', style: { height: `${(t.kcal / max) * 100}%` } },
+        from ? [...MACRO].reverse().map(([m, , per]) => h('i', { class: m, style: { flex: `${(t[m] * per) / from} 0 0` } })) : h('i', { class: 'other' })) : h('span', { class: 'none' })),
+      h('span', { 'aria-hidden': 'true' }, formatDay(day, { weekday: 'narrow' })));
+    }));
 }
 
-export const macroRows = (totals, targets) => h('dl', { class: 'macros' }, MACRO.map(([m, name]) =>
-  h('div', { class: m }, h('dt', {}, name), h('dd', {}, h('b', {}, fmt(totals[m])), ` of ${fmt(targets[m])} g`),
-    h('span', { class: 'track', 'aria-hidden': 'true' }, h('i', { style: { width: `${Math.min(100, targets[m] ? (totals[m] / targets[m]) * 100 : 0)}%` } })))));
+const meter = (n, of) => h('span', { class: 'track', 'aria-hidden': 'true' }, h('i', { style: { width: `${Math.min(100, of ? (n / of) * 100 : 0)}%` } }));
+export const dayStats = (t, targets) => h('div', { class: 'stats' },
+  h('div', {}, h('p', { class: 'eaten' }, h('b', {}, fmt(t.kcal)), ` of ${fmt(targets.kcal)} kcal`), meter(t.kcal, targets.kcal)),
+  MACRO.map(([m, name]) => h('div', { class: m }, h('p', {}, h('b', {}, fmt(t[m])), ` / ${fmt(targets[m])} g`), meter(t[m], targets[m]), h('small', {}, name))));
 
 export const nutritionLine = n => h('dl', { class: 'nutrition' },
   h('div', { class: 'kcal' }, h('dt', {}, 'Calories'), h('dd', {}, fmt(n.kcal))),

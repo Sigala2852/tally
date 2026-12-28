@@ -8,11 +8,12 @@ import assert from 'node:assert/strict';
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 const root = path.resolve(import.meta.dirname, '..'), shots = process.argv[2];
 const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', webmanifest: 'application/manifest+json', wasm: 'application/wasm', png: 'image/png', woff2: 'font/woff2' };
+let swExtra = '';
 const server = http.createServer(async (q, r) => {
   let p = decodeURIComponent(new URL(q.url, 'http://x').pathname);
   if (!p.startsWith('/tally/')) return r.writeHead(404).end();
   p = p.slice(7) || 'index.html';
-  try { const b = await readFile(path.join(root, p)); r.writeHead(200, { 'content-type': types[p.split('.').pop()] ?? 'text/plain' }).end(b); } catch { r.writeHead(404).end(); }
+  try { const b = await readFile(path.join(root, p)); r.writeHead(200, { 'content-type': types[p.split('.').pop()] ?? 'text/plain' }).end(p === 'sw.js' ? b + swExtra : b); } catch { r.writeHead(404).end(); }
 }).listen(0);
 const URL_ = `http://localhost:${server.address().port}/tally/`;
 
@@ -66,7 +67,7 @@ const seed = (page, days, kcal, perWeek) => page.evaluate(async ([days, kcal, pe
   await db.setSetting('lastCheckIn', addDays(today(), -8));
 }, [days, kcal, perWeek]);
 async function addBanana(page, grams = '118') {
-  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.getByRole('button', { name: 'Search foods', exact: true }).click();
   await page.getByLabel('Search foods').fill('banana');
   await page.getByRole('button', { name: /^Banana\b/ }).first().click();
   await page.getByLabel('Measured in').selectOption('g');
@@ -82,14 +83,14 @@ const tests = {
     await page.getByText('Enter your weight.').waitFor();
     await shot('setup'); await doSetup(page);
     await addBanana(page);
-    assert.match(await page.locator('.label-caption').textContent(), /^105 of/);
+    assert.match(await page.locator('.eaten').textContent(), /^105 of/);
     await page.locator('.meal .row').click();
     await page.getByLabel('Amount').fill('200'); await shot('edit');
     await page.getByRole('button', { name: 'Save changes' }).click();
     await page.getByText(/^178 of/).waitFor();
     await page.locator('.meal .row').click();
     await page.getByRole('button', { name: 'Delete' }).click();
-    await page.getByText(/^0 of .*eaten/).waitFor();
+    await page.getByText(/^0 of .*kcal/).waitFor();
     await page.getByRole('button', { name: 'Undo' }).click();
     await page.getByText(/^178 of/).waitFor();
     await page.reload(); await page.getByText(/^178 of/).waitFor();
@@ -98,7 +99,7 @@ const tests = {
   async 'correcting a food leaves history alone'() {
     const { page, errors } = await phone();
     await addBanana(page, '100');
-    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await page.getByRole('button', { name: 'Search foods', exact: true }).click();
     await page.locator('.results .row', { hasText: 'Banana' }).first().click();
     await page.getByRole('button', { name: 'Correct this food' }).click();
     await page.getByLabel('Calories').fill('100');
@@ -208,9 +209,25 @@ const tests = {
     await page.getByRole('button', { name: 'Save food' }).click();
     await page.locator('.nutrition .kcal dd', { hasText: '200' }).waitFor(); await page.locator('.nutrition .p dd', { hasText: '8 g' }).waitFor();
   },
+  async 'week bars switch days'() {
+    const { page, errors, shot } = await phone(); await seed(page, 9, 2200, 0); await addBanana(page);
+    const bars = page.locator('.week button'); assert.equal(await bars.count(), 7);
+    await bars.nth(3).click(); await page.getByText(/^2,200 of/).waitFor();
+    assert.equal(await bars.nth(3).getAttribute('aria-pressed'), 'true'); await shot('week');
+    for (let i = 0; i < 4; i++) { const was = await page.locator('h1').innerText(); await page.getByRole('button', { name: 'Previous day' }).click(); await page.waitForFunction(t => document.querySelector('h1').innerText !== t, was); }
+    assert.equal(await bars.nth(6).getAttribute('aria-pressed'), 'true');
+    await tab(page, 'Food'); await page.getByText(/^105 of/).waitFor(); assert.deepEqual(errors, []);
+  },
+  async 'an update is offered and keeps the log'() {
+    const { page, ctx } = await phone(); await addBanana(page); await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.reload(); await page.getByText(/^105 of/).waitFor();
+    swExtra = '\n// newer'; await page.reload();
+    await Promise.all([page.waitForNavigation(), page.getByRole('button', { name: 'Update', exact: true }).click()]);
+    swExtra = ''; await page.getByText(/^105 of/).waitFor();
+  },
   async 'online search'() {
     const { page, calls, shot } = await phone({ reply: () => ({ body: { hits: [{ ...product().product, brands: ['xx:Acme'] }] } }) });
-    await page.getByRole('button', { name: 'Search', exact: true }).click(); await page.getByLabel('Search foods').fill('peanut');
+    await page.getByRole('button', { name: 'Search foods', exact: true }).click(); await page.getByLabel('Search foods').fill('peanut');
     await page.locator('.results .row').first().waitFor(); assert.equal(calls.length, 0); await shot('search');
     await page.getByRole('button', { name: 'Search packaged foods online' }).click();
     await page.getByRole('button', { name: /Peanut crunch bar/ }).click();
@@ -227,9 +244,9 @@ const tests = {
     await page.reload(); await page.getByText('kcal left').waitFor(); await addBanana(page);
     assert.deepEqual(errors, []);
   },
-  async 'a full day, light and dark, small phone'() {
-    for (const [scheme, dev] of [['light', 'iPhone 14'], ['dark', 'iPhone SE']]) {
-      const { page, shot } = await phone({ scheme, opts: devices[dev] });
+  async 'a full day, on a normal and a small phone'() {
+    for (const [scheme, dev] of [['light', 'iPhone 14'], ['small', 'iPhone SE']]) {
+      const { page, shot } = await phone({ opts: devices[dev] });
       await page.evaluate(async () => {
         const { logFood } = await import('./js/state.js'), { today } = await import('./js/dates.js');
         const f = (name, kcal, p, c, fat) => ({ id: name, name, brand: '', unit: 'g', per100: { kcal, p, c, f: fat }, servings: [] });
@@ -237,7 +254,7 @@ const tests = {
       });
       await page.reload(); await page.getByText(/^1,21\d of/).waitFor(); await page.waitForTimeout(300); await shot('today-' + scheme);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-      if (scheme === 'dark') { await tab(page, 'Plan'); await page.waitForTimeout(200); await shot('plan-dark'); }
+      if (scheme === 'small') { await tab(page, 'Plan'); await page.waitForTimeout(200); await shot('plan-small'); }
     }
   },
 };
