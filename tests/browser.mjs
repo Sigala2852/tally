@@ -103,7 +103,7 @@ const tests = {
     await page.getByRole('button', { name: 'Correct this food' }).click();
     await page.getByLabel('Calories').fill('100');
     await page.getByRole('button', { name: 'Save food' }).click();
-    await page.getByLabel('Measured in').last().selectOption('g'); await page.getByLabel('Amount').fill('100');
+    await page.getByLabel('Measured in').last().selectOption('g'); await page.getByLabel('Amount').last().fill('100');
     await page.getByRole('button', { name: /^Add to (breakfast|lunch|dinner|snacks)$/ }).last().click();
     await page.getByText(/^189 of/).waitFor();
     assert.deepEqual(errors, []);
@@ -202,7 +202,7 @@ const tests = {
     const { page } = await phone();
     await page.getByRole('button', { name: 'Scan', exact: true }).click(); await page.getByRole('heading', { name: 'Peanut crunch bar' }).waitFor({ timeout: 20000 });
     await page.getByRole('button', { name: 'Correct this food' }).click();
-    await page.getByLabel('Calories').fill('200'); await page.getByText('One serving').click();
+    await page.getByLabel('Calories').fill('200'); await page.getByRole('radio', { name: 'One serving' }).check();
     assert.equal(await page.getByLabel('Protein').inputValue(), '8');
     assert.equal(await page.getByLabel('Calories').inputValue(), '200');
     await page.getByRole('button', { name: 'Save food' }).click();
