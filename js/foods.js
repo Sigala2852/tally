@@ -46,7 +46,7 @@ export function fromOFF(p) {
   const brand = Array.isArray(p.brands) ? p.brands[0] : String(p.brands ?? '').split(',')[0];
   const name = String(p.product_name ?? '').trim();
   return {
-    id: 'off:' + (barcode ?? p.code), name, brand: (brand ?? '').trim(), barcode,
+    id: 'off:' + (barcode ?? p.code), name, brand: (brand ?? '').replace(/^[a-z]{2}:/, '').trim(), barcode,
     unit: /\d\s*(ml|cl|l|fl\.? ?oz)\b/i.test(size) ? 'ml' : 'g',
     per100, servings: g > 0 ? [{ label: size || `1 serving (${g} g)`, g }] : [],
     source: 'Open Food Facts', incomplete: !name || !nutritionOk(per100),
@@ -77,9 +77,9 @@ export async function searchOnline(q, fetcher = (...a) => fetch(...a)) {
   } catch { return { status: 'offline', foods: [] }; }
 }
 
-export const unpackBasics = rows => rows.map(([name, kcal, p, c, f, servings]) => ({
+export const unpackBasics = rows => rows.map(([name, kcal, p, c, f, servings, everyday]) => ({
   id: 'usda:' + name, name, brand: '', barcode: null, unit: 'g', per100: { kcal, p, c, f },
-  servings: servings.map(([label, g]) => ({ label, g })), source: 'USDA', incomplete: false,
+  servings: servings.map(([label, g]) => ({ label, g })), source: 'USDA', incomplete: false, everyday: !!everyday,
 }));
 
 const words = s => (s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').match(/[\p{L}\p{N}]+/gu) ?? []);
@@ -99,8 +99,10 @@ export function searchLocal(q, foods, limit = 40) {
     });
     if (!all) continue;
     if (have[0].startsWith(want[0])) score += 6;
+    if (words(food.name.split(',')[0]).map(stem).join(' ') === want.join(' ')) score += 5;
     if (have.includes('raw') || have.includes('cooked')) score += 2;
-    if (food.source !== 'USDA') score += 4;
+    if (food.source !== 'USDA') score += 8;
+    if (food.everyday) score += 8;
     hits.push([score - have.length * 0.4, food]);
   }
   return hits.sort((a, b) => b[0] - a[0]).slice(0, limit).map(h => h[1]);

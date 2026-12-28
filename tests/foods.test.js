@@ -83,3 +83,6 @@ test('portions and label conversion', () => {
   assert.deepEqual(portion(list[1], 200), { kcal: 178, p: 2.2, c: 45.6, f: 0.6 });
   assert.deepEqual(perServingTo100({ kcal: 120, p: 3, c: 21, f: 3 }, 30), { kcal: 400, p: 10, c: 70, f: 10 });
 });
+test('search results carry a language prefix on brands', () => {
+  assert.equal(fromOFF({ ...product, brands: ['xx:Chobani'] }).brand, 'Chobani');
+});
