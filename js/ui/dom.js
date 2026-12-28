@@ -39,16 +39,20 @@ export function toast(text, action) {
 // A panel that slides up from the bottom. Resolves the page underneath untouched when closed.
 export function sheet(title, build, { full = false, onclose } = {}) {
   const dlg = h('dialog', { class: full ? 'sheet full' : 'sheet', 'aria-label': title });
-  const close = () => dlg.open && dlg.close();
-  const body = h('div', { class: 'sheet-body' });
-  dlg.append(h('header', { class: 'sheet-head' }, h('h2', {}, title), h('button', { type: 'button', class: 'quiet', onclick: close }, 'Close')), body);
-  dlg.addEventListener('click', e => { if (e.target === dlg) close(); });
-  dlg.addEventListener('close', () => {
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
     const t = document.getElementById('toast');
     if (dlg.contains(t)) document.body.append(t);
     onclose?.();
     dlg.remove();
-  });
+  };
+  const close = () => { if (dlg.open) dlg.close(); finish(); };
+  const body = h('div', { class: 'sheet-body' });
+  dlg.append(h('header', { class: 'sheet-head' }, h('h2', {}, title), h('button', { type: 'button', class: 'quiet', onclick: close }, 'Close')), body);
+  dlg.addEventListener('click', e => { if (e.target === dlg) close(); });
+  dlg.addEventListener('close', finish); // Escape and system gestures
   document.body.append(dlg);
   const api = { close, body, dlg, isOpen: () => dlg.open, setTitle: t => { dlg.querySelector('h2').textContent = t; dlg.setAttribute('aria-label', t); } };
   build(body, api);
