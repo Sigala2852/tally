@@ -76,6 +76,12 @@ async function addBanana(page, grams = '118') {
   await page.locator('.meal .row', { hasText: 'Banana' }).first().waitFor();
 }
 
+async function typeCode(page, code) {
+  await page.evaluate(() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('', 'NotAllowedError')); });
+  await page.getByRole('button', { name: 'Scan', exact: true }).click(); await page.getByLabel(/type the number/).fill(code);
+  await page.getByRole('button', { name: 'Look up', exact: true }).click();
+}
+
 const tests = {
   async 'setup, add, edit, delete, undo'() {
     const { page, errors, shot } = await phone({ setup: false });
@@ -132,7 +138,7 @@ const tests = {
   async 'unknown product is entered once, then scans'() {
     const { page, shot, errors } = await phone({ reply: () => ({ status: 404, body: {} }) });
     const scan = () => page.getByRole('button', { name: 'Scan', exact: true }).click();
-    await scan(); await page.getByText(/isn’t in Open Food Facts yet/).waitFor({ timeout: 20000 });
+    await scan(); await page.getByText(/isn’t in either food database/).waitFor({ timeout: 20000 });
     await page.getByRole('button', { name: 'Enter the label' }).click();
     await page.getByLabel('Name').fill('House granola'); await page.getByLabel('Serving size').fill('30');
     for (const [k, v] of [['Calories', '120'], ['Protein', '3'], ['Carbs', '21'], ['Fat', '3']]) await page.getByLabel(k).fill(v);
@@ -153,7 +159,7 @@ const tests = {
     await page.getByLabel(/type the number/).fill('036000291453'); await page.getByRole('button', { name: 'Look up', exact: true }).click();
     await page.getByText(/doesn’t check out/).waitFor();
     await page.getByLabel(/type the number/).fill('036000291452'); await page.getByRole('button', { name: 'Look up', exact: true }).click();
-    await page.getByText(/Couldn’t reach Open Food Facts/).waitFor();
+    await page.getByText(/Couldn’t reach the food databases/).waitFor();
     down = false; await page.getByRole('button', { name: 'Look it up again' }).click();
     await page.getByRole('heading', { name: 'Peanut crunch bar' }).waitFor();
   },
@@ -225,11 +231,32 @@ const tests = {
     await Promise.all([page.waitForNavigation(), page.getByRole('button', { name: 'Update', exact: true }).click()]);
     swExtra = ''; await page.getByText(/^105 of/).waitFor();
   },
+  async 'USDA product scans without asking Open Food Facts'() {
+    const { page, calls, shot, errors } = await phone();
+    await typeCode(page, '049000006346'); await page.getByRole('heading', { name: /Coca-Cola/ }).waitFor();
+    await page.getByText(/USDA packaged foods, label from \w+ \d{4}/).waitFor(); await shot('usda');
+    assert.equal(calls.length, 0); assert.deepEqual(errors, []);
+  },
+  async 'downloaded foods scan and search with no connection'() {
+    const { page, ctx, shot, errors } = await phone({ reply: () => ({ abort: true }) });
+    await page.evaluate(() => navigator.serviceWorker.ready); await page.reload(); await page.getByText('kcal left').waitFor();
+    await tab(page, 'Plan'); await page.getByRole('button', { name: 'Download' }).click();
+    await page.getByRole('button', { name: 'Pause' }).click(); await page.getByText(/Paused/).waitFor();
+    await page.getByRole('button', { name: 'Download' }).click(); await page.getByText(/[1-9]\d*% done/).waitFor(); await page.locator('h2', { hasText: 'Scan without' }).scrollIntoViewIfNeeded(); await shot('download');
+    await page.getByRole('button', { name: 'Remove from phone' }).waitFor({ timeout: 40000 });
+    await ctx.setOffline(true); await tab(page, 'Food');
+    await typeCode(page, '049000006346'); await page.getByRole('heading', { name: /Coca-Cola/ }).waitFor(); await page.getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'Search foods', exact: true }).click(); await page.getByLabel('Search foods').fill('oreo cookies');
+    await page.getByRole('button', { name: 'Search packaged foods' }).click(); await page.getByRole('heading', { name: 'USDA packaged foods' }).waitFor();
+    assert.deepEqual(errors, []);
+  },
   async 'online search'() {
     const { page, calls, shot } = await phone({ reply: () => ({ body: { hits: [{ ...product().product, brands: ['xx:Acme'] }] } }) });
     await page.getByRole('button', { name: 'Search foods', exact: true }).click(); await page.getByLabel('Search foods').fill('peanut');
-    await page.locator('.results .row').first().waitFor(); assert.equal(calls.length, 0); await shot('search');
-    await page.getByRole('button', { name: 'Search packaged foods online' }).click();
+    await page.locator('.results .row').first().waitFor(); assert.equal(calls.length, 0);
+    await page.getByRole('button', { name: 'Search packaged foods' }).click();
+    await page.getByRole('heading', { name: 'USDA packaged foods' }).waitFor(); await shot('search');
+    assert.ok(await page.locator('.results ul').first().locator('li').count() <= 6);
     await page.getByRole('button', { name: /Peanut crunch bar/ }).click();
     await page.locator('.brand', { hasText: /^Acme$/ }).waitFor();
   },

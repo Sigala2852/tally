@@ -68,6 +68,16 @@ export async function lookupBarcode(code, fetcher = (...a) => fetch(...a)) {
     return { status: 'found', food: fromOFF({ ...body.product, code }) };
   } catch { return { status: 'offline' }; }
 }
+// USDA first: its numbers come from the brands. Open Food Facts fills the gaps, including missing serving sizes.
+export async function findBarcode(code, usda, off = lookupBarcode) {
+  let hit = null, reached = true;
+  try { hit = await usda(code); } catch { reached = false; }
+  if (hit?.servings.length) return { status: 'found', food: hit };
+  const r = await off(code);
+  if (r.status === 'found' && (!hit || !r.food.incomplete)) return r;
+  if (hit) return { status: 'found', food: hit };
+  return r.status === 'missing' && !reached ? { status: 'offline' } : r;
+}
 export async function searchOnline(q, fetcher = (...a) => fetch(...a)) {
   const words = q.replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
   if (!words) return { status: 'found', foods: [] };
@@ -82,8 +92,8 @@ export const unpackBasics = rows => rows.map(([name, kcal, p, c, f, servings, ev
   servings: servings.map(([label, g]) => ({ label, g })), source: 'USDA', incomplete: false, everyday: !!everyday,
 }));
 
-const words = s => (s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').match(/[\p{L}\p{N}]+/gu) ?? []);
-const stem = w => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
+export const words = s => (s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').match(/[\p{L}\p{N}]+/gu) ?? []);
+export const stem = w => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
 export function searchLocal(q, foods, limit = 40) {
   const want = words(q).filter(w => w.length > 1).map(stem);
   if (!want.length) return [];

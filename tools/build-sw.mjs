@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 const root = new URL('../', import.meta.url);
-const walk = d => readdirSync(new URL(d, root), { withFileTypes: true }).flatMap(e => (e.isDirectory() ? walk(`${d}${e.name}/`) : [`${d}${e.name}`]));
+const walk = d => d === 'data/usda/' ? [] : readdirSync(new URL(d, root), { withFileTypes: true }).flatMap(e => (e.isDirectory() ? walk(`${d}${e.name}/`) : [`${d}${e.name}`]));
 const files = ['index.html', 'manifest.webmanifest', ...['css/', 'js/', 'data/', 'fonts/', 'icons/', 'vendor/'].flatMap(walk)].filter(f => !f.endsWith('LICENSE')).sort();
 const hash = createHash('sha256');
 for (const f of files) hash.update(f).update(readFileSync(new URL(f, root)));
@@ -14,7 +14,9 @@ self.addEventListener('activate', e => e.waitUntil(caches.keys().then(keys => Pr
 self.addEventListener('message', e => { if (e.data === 'update') self.skipWaiting(); });
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
-  e.respondWith(caches.open(CACHE).then(c => c.match(e.request, { ignoreSearch: true })).then(hit => hit ?? fetch(e.request)));
+  // Packaged foods come from the optional download when it's there; everything else from the app's own files.
+  const usda = new URL(e.request.url).pathname.match(/\\/data\\/usda\\/([^/]+)\\//);
+  e.respondWith(caches.match(e.request, { ignoreSearch: true, cacheName: usda ? 'usda-' + usda[1] : CACHE }).then(hit => hit ?? fetch(e.request)));
 });
 `;
 if (process.argv[2] === '--check') process.exit(readFileSync(new URL('sw.js', root), 'utf8') === sw ? 0 : 1);

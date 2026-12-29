@@ -5,6 +5,8 @@ import { checkIn, startingTargets, goalLimits } from '../calc.js';
 import { today, formatDay } from '../dates.js';
 import { exportAll, importAll, validateBackup } from '../backup.js';
 import { profileForm } from './setup.js';
+import { USDA } from '../usda-meta.js';
+import { downloadAll, removeDownload } from '../usda.js';
 import { MACRO } from './label.js';
 
 const plural = (n, one, many = one + 's') => `${n} more ${n === 1 ? one : many}`;
@@ -84,12 +86,36 @@ function restore(reload) {
   input.click();
 }
 
+// Kept outside the screen so it carries on when you switch tabs.
+const job = { running: false, stop: false, share: 0, note: null };
+function offlineFoods(have, refresh) {
+  const line = h('p'), bar = h('span', { class: 'track', 'aria-hidden': 'true' }, h('i'));
+  job.note = () => { line.textContent = `Downloading, ${Math.floor(job.share * 100)}% done. Keep Tally open.`; bar.firstChild.style.width = `${job.share * 100}%`; };
+  const start = async () => {
+    Object.assign(job, { running: true, stop: false, share: 0 });
+    const run = downloadAll(s => { job.share = s; job.note(); }, () => job.stop);
+    await refresh();
+    let message;
+    try { if (await run) { await db.setSetting('usdaOffline', USDA.release); message = 'Packaged foods are on this phone'; } else message = 'Paused. It picks up where it left off.'; }
+    catch (e) { job.stop = true; message = e.name === 'QuotaExceededError' ? 'Not enough free storage on this phone.' : 'The download stopped. Check your connection and try again.'; }
+    job.running = false; await refresh(); toast(message);
+  };
+  const button = (text, onclick, cls = 'second') => h('button', { type: 'button', class: cls, onclick }, text);
+  const count = `${fmt(USDA.foods)} packaged US foods`;
+  if (job.running) job.note();
+  return h('section', {}, h('h2', {}, 'Scan without a signal'),
+    job.running ? [line, bar] : h('p', {}, have === USDA.release ? `${count} are on this phone.` : have ? `Newer data is available: ${count}, about ${USDA.megabytes} MB.` : `Put ${count} on this phone, about ${USDA.megabytes} MB. Without it, new barcodes need a connection.`),
+    h('div', { class: 'pair' }, job.running ? button('Pause', () => { job.stop = true; }) : have === USDA.release
+      ? button('Remove from phone', async () => { await removeDownload(); await db.del('settings', 'usdaOffline'); await refresh(); toast('Removed from this phone'); }) : button('Download', start)));
+}
+
 export async function planScreen(refresh, reload) {
   const last = await db.setting('lastBackup');
   return h('div', { class: 'plan' }, h('h1', {}, 'Plan'), await checkInCard(refresh),
     h('section', {}, h('h2', {}, 'Daily targets'), h('dl', { class: 'targets' }, h('div', { class: 'kcal' }, h('dt', {}, 'Calories'), h('dd', {}, fmt(state.targets.kcal))), MACRO.map(([m, name]) => h('div', { class: m }, h('dt', {}, name), h('dd', {}, `${state.targets[m]} g`)))),
       h('div', { class: 'pair' }, h('button', { type: 'button', class: 'second', onclick: () => editTargets(refresh) }, 'Change targets'), h('button', { type: 'button', class: 'second', onclick: () => editProfile(refresh) }, 'Goal and details'))),
+    offlineFoods(await db.setting('usdaOffline'), refresh),
     h('section', {}, h('h2', {}, 'Backup'), h('p', {}, 'Your log exists only on this phone. Deleting the app from your home screen deletes it too.', h('br'), last ? `Last saved ${formatDay(last, { day: 'numeric', month: 'long' })}.` : 'You haven’t saved a backup yet.'),
       h('div', { class: 'pair' }, h('button', { type: 'button', class: 'second', onclick: async () => { await backup(); await refresh(); } }, 'Save backup'), h('button', { type: 'button', class: 'second', onclick: () => restore(reload) }, 'Restore backup'))),
-    h('p', { class: 'fine' }, 'Packaged food data from Open Food Facts, under the Open Database License. Basic foods from USDA FoodData Central.'));
+    h('p', { class: 'fine' }, 'Packaged food data from Open Food Facts, under the Open Database License. Basic and packaged US foods from USDA FoodData Central.'));
 }

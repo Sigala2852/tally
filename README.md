@@ -17,5 +17,7 @@ No build step or dependencies. Serve the folder with any static server.
 - `npm run build`: rewrites `sw.js`. Run after changing any file, or phones keep the old version.
 - `node tools/build-foods.mjs <folder>`: rebuilds `data/foods.json` from the USDA SR Legacy CSV download
 
+- `python3 tools/build-usda.py <zip>`: rebuilds `data/usda/` from the USDA Branded Foods CSV download, released twice a year
+
 ## Credits
-Packaged foods: [Open Food Facts](https://world.openfoodfacts.org), Open Database License. Basic foods: USDA FoodData Central, public domain. Barcode reading: zxing-wasm, MIT. Type: Hanken Grotesk, SIL Open Font License.
+Packaged foods: [Open Food Facts](https://world.openfoodfacts.org), Open Database License. Basic and packaged US foods: USDA FoodData Central, public domain. Barcode reading: zxing-wasm, MIT. Type: Hanken Grotesk, SIL Open Font License.

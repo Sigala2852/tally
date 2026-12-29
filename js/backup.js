@@ -21,10 +21,14 @@ export function validateBackup(b) {
 export async function exportAll() {
   const data = {};
   for (const store of Object.keys(db.STORES)) data[store] = await db.all(store);
+  data.settings = data.settings.filter(x => x.key !== 'usdaOffline'); // about this phone, not the log
   return { app: 'macro-tracker', version: 1, savedAt: new Date().toISOString(), data };
 }
 export async function importAll(b) {
   const v = validateBackup(b);
-  if (v.ok) await db.replaceAll(b.data);
+  if (v.ok) {
+    const here = await db.get('settings', 'usdaOffline');
+    await db.replaceAll({ ...b.data, settings: [...b.data.settings.filter(x => x.key !== 'usdaOffline'), ...(here ? [here] : [])] });
+  }
   return v;
 }

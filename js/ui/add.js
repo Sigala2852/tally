@@ -1,7 +1,9 @@
 import * as db from '../db.js';
 import { h, sheet, toast, fmt, parse, numberField, field, choice, select, uid } from './dom.js';
 import { state, MEALS, mealNow, knownFoods, logFood, rememberFood } from '../state.js';
-import { searchLocal, searchOnline, lookupBarcode, normalizeBarcode, portion, perServingTo100, nutritionOk, MACROS } from '../foods.js';
+import { searchLocal, searchOnline, findBarcode, normalizeBarcode, portion, perServingTo100, nutritionOk, MACROS } from '../foods.js';
+import { usdaByBarcode, usdaSearch } from '../usda.js';
+import { formatDay } from '../dates.js';
 import { startCamera, readPhoto } from '../scanner.js';
 import { nutritionLine } from './label.js';
 
@@ -21,9 +23,9 @@ export function openAdd({ meal, refresh }) {
       const q = input.value.trim(), mine = ++token;
       if (!q) return;
       busy = true; draw();
-      const r = await searchOnline(q);
+      const [usda, off] = await Promise.all([usdaSearch(q).catch(() => null), searchOnline(q)]);
       if (mine !== token) return;
-      busy = false; online = r; draw();
+      busy = false; online = { usda, off }; draw();
     };
     const block = (title, items) => items.length ? [h('h3', {}, title), h('ul', {}, items.map(f => foodRow(f, pick)))] : [];
     const draw = () => {
@@ -34,13 +36,18 @@ export function openAdd({ meal, refresh }) {
         if (!used.length && !foods.some(f => f.fav)) out.push(h('p', { class: 'hint' }, 'Type a food above. Foods you use show up here.'));
       } else {
         const hits = searchLocal(q, foods), ids = new Set(hits.map(f => f.id));
-        out.push(block('On this phone', hits));
-        if (online?.status === 'found') {
-          const more = online.foods.filter(f => !ids.has(f.id));
-          out.push(more.length ? block('Open Food Facts', more) : h('p', { class: 'hint' }, 'No packaged foods matched. Try fewer words, or enter the food yourself.'));
-        } else {
-          if (online?.status === 'offline') out.push(h('p', { class: 'hint' }, 'Couldn’t reach Open Food Facts. Check your connection and try again.'));
-          out.push(h('button', { type: 'button', class: 'second wide', disabled: busy, onclick: goOnline }, busy ? 'Searching…' : 'Search packaged foods online'));
+        const { usda, off } = online ?? {}, failed = online && (!usda || off.status === 'offline');
+        if (!online || failed) {
+          out.push(h('button', { type: 'button', class: 'second wide', disabled: busy, onclick: goOnline }, busy ? 'Searching…' : 'Search packaged foods'));
+        }
+        out.push(block('On this phone', online ? hits.slice(0, 6) : hits)); // leave room for the packaged results
+        if (online) {
+          const mine = new Set(hits.map(f => f.barcode).filter(Boolean));
+          const a = (usda ?? []).filter(f => !ids.has(f.id) && !mine.has(f.barcode)), codes = new Set([...mine, ...a.map(f => f.barcode)]);
+          const b = off.foods.filter(f => !ids.has(f.id) && !codes.has(f.barcode));
+          out.push(block('USDA packaged foods', a), block('Open Food Facts', b));
+          if (failed) out.push(h('p', { class: 'hint' }, `Couldn’t reach ${usda ? 'Open Food Facts' : off.status === 'offline' ? 'the packaged food databases' : 'the USDA foods'}. Check your connection and try again.`));
+          else if (!a.length && !b.length) out.push(h('p', { class: 'hint' }, 'No packaged foods matched. Try fewer words, or enter the food yourself.'));
         }
       }
       list.replaceChildren(...out.flat(3));
@@ -88,12 +95,12 @@ export function openScan({ meal, refresh }) {
       if (saved) return next(saved);
       status.textContent = 'Looking up ' + code.replace(/^0+/, '') + '…';
       actions.replaceChildren();
-      const r = await lookupBarcode(code);
+      const r = await findBarcode(code, usdaByBarcode);
       if (!api.isOpen()) return;
       if (r.status === 'found' && !r.food.incomplete) return next(r.food);
       const form = (food, note) => openFoodForm(food, { barcode: code, note, done: next });
       if (r.status === 'found') { form(r.food, 'Found it, but some nutrition is missing. Copy it from the label.'); status.textContent = 'Fill in the missing nutrition to add this food.'; }
-      else status.textContent = r.status === 'missing' ? 'This product isn’t in Open Food Facts yet. Enter its label once and it will scan from then on.' : 'Couldn’t reach Open Food Facts. Check your connection, or enter the label yourself.';
+      else status.textContent = r.status === 'missing' ? 'This product isn’t in either food database. Enter its label once and it will scan from then on.' : 'Couldn’t reach the food databases. Check your connection, or enter the label yourself.';
       actions.replaceChildren(...[
         r.status === 'offline' && h('button', { type: 'button', class: 'primary', onclick: () => found(code) }, 'Look it up again'),
         h('button', { type: 'button', class: r.status === 'offline' ? 'second' : 'primary', onclick: () => form(r.food ?? null) }, 'Enter the label'),
@@ -155,7 +162,7 @@ export function openPortion(food, { meal, entry, refresh, done }) {
       const b = h('button', { type: 'button', class: 'second', 'aria-pressed': String(fav), onclick: async () => { fav = !fav; item.fav = fav; await db.put('foods', { ...(await db.get('foods', item.id) ?? item), fav }); b.setAttribute('aria-pressed', String(fav)); b.textContent = fav ? 'Remove favorite' : 'Add to favorites'; } }, fav ? 'Remove favorite' : 'Add to favorites');
       extras.append(b, h('button', { type: 'button', class: 'second', onclick: () => openFoodForm(item, { note: 'Your correction is used from now on. Days already logged stay as they are.', done: f => { api.close(); done?.(); openPortion(f, { meal: chosen, refresh }); } }) }, 'Correct this food'));
     }
-    body.append(item.brand ? h('p', { class: 'brand' }, item.brand) : '', form, extras, item.source ? h('p', { class: 'fine' }, item.source === 'You' ? 'Entered by you' : `Nutrition from ${item.source}`) : '');
+    body.append(item.brand ? h('p', { class: 'brand' }, item.brand) : '', form, extras, item.source ? h('p', { class: 'fine' }, item.source === 'You' ? 'Entered by you' : `Nutrition from ${item.source}${item.labelDate ? `, label from ${formatDay(item.labelDate + '-01', { month: 'long', year: 'numeric' })}` : ''}`) : '');
     draw();
   });
 }
