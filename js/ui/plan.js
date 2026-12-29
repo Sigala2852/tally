@@ -104,7 +104,7 @@ function offlineFoods(have, refresh) {
   const count = `${fmt(USDA.foods)} packaged US foods`;
   if (job.running) job.note();
   return h('section', {}, h('h2', {}, 'Scan without a signal'),
-    job.running ? [line, bar] : h('p', {}, have === USDA.release ? `${count} are on this phone.` : have ? `Newer data is available: ${count}, about ${USDA.megabytes} MB.` : `Put ${count} on this phone, about ${USDA.megabytes} MB. Without it, new barcodes need a connection.`),
+    job.running ? [line, bar] : h('p', {}, have === USDA.release ? `${count} are on this phone.` : have ? `Newer data is available: ${count}, a ${USDA.megabytes} MB download that takes up about ${USDA.stored} MB.` : `Put ${count} on this phone, a ${USDA.megabytes} MB download that takes up about ${USDA.stored} MB. Without it, new barcodes need a connection.`),
     h('div', { class: 'pair' }, job.running ? button('Pause', () => { job.stop = true; }) : have === USDA.release
       ? button('Remove from phone', async () => { await removeDownload(); await db.del('settings', 'usdaOffline'); await refresh(); toast('Removed from this phone'); }) : button('Download', start)));
 }
